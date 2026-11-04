@@ -109,7 +109,8 @@ fn label_name(node: &[u8; 32]) -> Option<String> {
 
 pub fn subdomains(name: &str) -> Result<Vec<Value>, String> {
     let parent = namehash(name);
-    let topic0 = format!("0x{}", abi::selector("NewOwner(bytes32,bytes32,address)"));
+    // full 32-byte topic hash, not the 4-byte selector
+    let topic0 = format!("0x{}", hex(&keccak(b"NewOwner(bytes32,bytes32,address)")));
     let topic1 = format!("0x{}", hex(&parent));
     let mut nodes: Vec<[u8; 32]> = Vec::new();
     for contract in [REGISTRY, NAMEWRAPPER] {

@@ -49,6 +49,23 @@ fn pace() {
 }
 
 fn get_json(url: &str) -> Result<Value, String> {
+    // Blockscout's edge throttles bursts; one patient retry is usually enough.
+    for attempt in 0..3 {
+        match get_json_once(url) {
+            Ok(v) => return Ok(v),
+            Err(e) => {
+                if e.contains("HTTP 429") && attempt < 2 {
+                    std::thread::sleep(Duration::from_secs(5 * (attempt + 1) as u64));
+                    continue;
+                }
+                return Err(e);
+            }
+        }
+    }
+    unreachable!()
+}
+
+fn get_json_once(url: &str) -> Result<Value, String> {
     pace();
     let resp = ureq::get(url)
         .set("User-Agent", UA)
@@ -125,7 +142,11 @@ pub fn etherscan(chain_name: &str, params: &[(&str, String)]) -> Result<Vec<Valu
         .map(|(k, v)| format!("{}={}", k, urlencode(v)))
         .collect();
     let url = format!("{base}?{}", query.join("&"));
-    let body = get_json(&url)?;
+    let mut body = get_json(&url)?;
+    if body.get("message").and_then(|m| m.as_str()).map(|m| m.to_lowercase().contains("too many requests")).unwrap_or(false) {
+        std::thread::sleep(Duration::from_secs(6));
+        body = get_json(&url)?;
+    }
     if body.get("status").and_then(|s| s.as_str()) == Some("0") {
         let message = body.get("message").and_then(|m| m.as_str()).unwrap_or("");
         if message.to_lowercase().starts_with("no ") {

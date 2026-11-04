@@ -1,0 +1,16 @@
+[package]
+name = "evm-mcp"
+version = "1.0.0"
+edition = "2021"
+license = "MIT"
+description = "Read-only EVM portfolio MCP server: ENS, tokens, NFTs, txs, Frankencoin, Gnosis Pay"
+
+[[bin]]
+name = "evm-mcp"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+sha3 = "0.10"
+num-bigint = "0.4"

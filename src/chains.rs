@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub struct Chain {
     pub id: u64,
@@ -33,6 +35,38 @@ pub fn chain(name: &str) -> Result<Chain, String> {
     })
 }
 
+
+const CACHE_TTL: u64 = 3600;
+
+fn cache_path(key: &str) -> PathBuf {
+    let digest = crate::abi::hex(&crate::abi::keccak(key.as_bytes()));
+    let mut dir = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()));
+    dir.push(".cache/evm-mcp");
+    let _ = fs::create_dir_all(&dir);
+    dir.push(format!("{digest}.json"));
+    dir
+}
+
+fn cache_get(key: &str) -> Option<Value> {
+    let raw = fs::read_to_string(cache_path(key)).ok()?;
+    let blob: Value = serde_json::from_str(&raw).ok()?;
+    let stamp = blob.get("t")?.as_u64()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    if now.saturating_sub(stamp) > CACHE_TTL {
+        return None;
+    }
+    blob.get("v").cloned()
+}
+
+fn cache_put(key: &str, value: &Value) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let blob = serde_json::json!({"t": now, "v": value});
+    let _ = fs::write(cache_path(key), blob.to_string());
+}
+
 const UA: &str = "evm-mcp/1.0";
 static PACER: Mutex<Option<Instant>> = Mutex::new(None);
 const MIN_GAP: Duration = Duration::from_millis(100);
@@ -54,7 +88,7 @@ fn get_json(url: &str) -> Result<Value, String> {
         match get_json_once(url) {
             Ok(v) => return Ok(v),
             Err(e) => {
-                if e.contains("HTTP 429") && attempt < 2 {
+                if (e.contains("HTTP 429") || e.contains("HTTP 403")) && attempt < 2 {
                     std::thread::sleep(Duration::from_secs(5 * (attempt + 1) as u64));
                     continue;
                 }
@@ -142,6 +176,9 @@ pub fn etherscan(chain_name: &str, params: &[(&str, String)]) -> Result<Vec<Valu
         .map(|(k, v)| format!("{}={}", k, urlencode(v)))
         .collect();
     let url = format!("{base}?{}", query.join("&"));
+    if let Some(hit) = cache_get(&url) {
+        return Ok(hit.as_array().cloned().unwrap_or_default());
+    }
     let mut body = get_json(&url)?;
     if body.get("message").and_then(|m| m.as_str()).map(|m| m.to_lowercase().contains("too many requests")).unwrap_or(false) {
         std::thread::sleep(Duration::from_secs(6));
@@ -154,11 +191,13 @@ pub fn etherscan(chain_name: &str, params: &[(&str, String)]) -> Result<Vec<Valu
         }
         return Err(format!("{message}"));
     }
-    Ok(body
+    let list = body
         .get("result")
         .and_then(|r| r.as_array())
         .cloned()
-        .unwrap_or_default())
+        .unwrap_or_default();
+    cache_put(&url, &Value::Array(list.clone()));
+    Ok(list)
 }
 
 pub fn urlencode(s: &str) -> String {

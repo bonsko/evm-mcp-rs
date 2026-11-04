@@ -1,0 +1,53 @@
+name: probe
+
+# Runs the binary from a GitHub runner's network, which is useful when the
+# explorer rate-limits whatever IP you are sitting behind. Prints counts only —
+# no addresses, no balances.
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: ENS name to probe
+        required: true
+        default: natpilled.eth
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: probe
+        run: |
+          python3 - "${{ inputs.name }}" <<'PY'
+          import json, subprocess, sys
+          name = sys.argv[1]
+          p = subprocess.Popen(["target/release/evm-mcp"], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, text=True, bufsize=1)
+          def rpc(i, method, params):
+              p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": i, "method": method,
+                                        "params": params}) + "\n")
+              p.stdin.flush()
+              return json.loads(p.stdout.readline())
+          rpc(1, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                "clientInfo": {"name": "probe", "version": "1"}})
+          p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+          p.stdin.flush()
+          for tool, args in (("ens_resolve", {"name": name}), ("ens_subdomains", {"name": name})):
+              r = rpc(2, "tools/call", {"name": tool, "arguments": args})["result"]
+              text = r["content"][0]["text"]
+              if r.get("isError"):
+                  print(f"{tool}: ERROR {text[:160]}")
+                  continue
+              data = json.loads(text)
+              if tool == "ens_resolve":
+                  print(f"resolve: address present={bool(data.get('address'))} "
+                        f"reverse_confirmed={data.get('forward_confirmed')}")
+              else:
+                  print(f"subdomains: count={len(data)} "
+                        f"named={sum(1 for d in data if not str(d.get('name','')).startswith('0x'))} "
+                        f"resolved={sum(1 for d in data if d.get('address'))}")
+          p.kill()
+          PY

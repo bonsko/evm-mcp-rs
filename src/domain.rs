@@ -1,4 +1,4 @@
-use crate::abi::{self, fixed, keccak, unhex};
+use crate::abi::{self, fixed};
 use crate::chains;
 use serde_json::{json, Value};
 
@@ -274,10 +274,4 @@ pub fn gnosis_pay_lookup(owner: &str) -> Result<Value, String> {
     }))
 }
 
-pub fn new_owner_topic() -> String {
-    format!("0x{}", abi::hex(&keccak(b"NewOwner(bytes32,bytes32,address)")))
-}
 
-pub fn _unused(_: &[u8]) -> usize {
-    unhex("00").map(|v| v.len()).unwrap_or(0)
-}

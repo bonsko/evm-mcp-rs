@@ -1,5 +1,5 @@
 use num_bigint::BigUint;
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha3::{Digest, Keccak256};
 
 /// keccak-256 as Ethereum uses it (not SHA3-256).
@@ -286,17 +286,10 @@ pub fn fixed(v: &Value, decimals: u32) -> String {
     format!("{:.1$}", as_f64(v) / 10f64.powi(decimals as i32), decimals as usize)
 }
 
-pub fn short_addr(a: &str) -> String {
-    if a.len() > 12 {
-        format!("{}…{}", &a[..8], &a[a.len() - 4..])
-    } else {
-        a.to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn keccak_vectors() {

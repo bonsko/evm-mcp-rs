@@ -18,7 +18,6 @@ fn multicall_calldata(calls: &[(String, Vec<u8>)]) -> Vec<u8> {
     payload.extend_from_slice(&word_u64(calls.len() as u64));
 
     let mut elems: Vec<Vec<u8>> = Vec::new();
-    let mut total = 0usize;
     for (target, data) in calls {
         let mut e = Vec::new();
         let mut t = [0u8; 32];
@@ -30,7 +29,6 @@ fn multicall_calldata(calls: &[(String, Vec<u8>)]) -> Vec<u8> {
         e.extend_from_slice(&word_u64(data.len() as u64));
         e.extend_from_slice(data);
         e.resize(e.len() + (32 - data.len() % 32) % 32, 0);
-        total += e.len();
         elems.push(e);
     }
     let base = 32 * calls.len();
@@ -288,4 +286,60 @@ pub fn erc20_info(chain: &str, token: &str, holder: Option<&str>) -> Result<Valu
         out["balance"] = json!(fixed(&v, decimals));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(n: u64) -> Vec<u8> {
+        let mut w = vec![0u8; 32];
+        w[24..].copy_from_slice(&n.to_be_bytes());
+        w
+    }
+
+    #[test]
+    fn multicall_framing() {
+        let calls = vec![
+            ("0x0000000000000000000000000000000000000001".to_string(), vec![0x01, 0x02]),
+            ("0x0000000000000000000000000000000000000002".to_string(), vec![0x03]),
+        ];
+        let payload = multicall_calldata(&calls);
+        assert_eq!(abi::hex(&payload[..4]), abi::selector("aggregate3((address,bool,bytes)[])"));
+        assert_eq!(abi::hex(&payload[4..36]), abi::hex(&word(32)));
+        assert_eq!(abi::hex(&payload[36..68]), abi::hex(&word(2)));
+    }
+
+    #[test]
+    fn multicall_result_decoding() {
+        // (bool,bytes)[]: one success carrying 0x2a, one failure carrying nothing
+        let mut elem0 = Vec::new();
+        elem0.extend_from_slice(&word(1));  // success
+        elem0.extend_from_slice(&word(64)); // offset to bytes
+        elem0.extend_from_slice(&word(1));  // length
+        let mut data_word = vec![0u8; 32];
+        data_word[0] = 0x2a; // length-1 payload, left-aligned
+        elem0.extend_from_slice(&data_word);
+        let mut elem1 = Vec::new();
+        elem1.extend_from_slice(&word(0));
+        elem1.extend_from_slice(&word(64));
+        elem1.extend_from_slice(&word(0));
+
+        let region_len = 32 * 2usize;
+        let mut region = Vec::new();
+        region.extend_from_slice(&word(2));
+        region.extend_from_slice(&word(region_len as u64));
+        region.extend_from_slice(&word(region_len as u64 + elem0.len() as u64));
+        region.extend_from_slice(&elem0);
+        region.extend_from_slice(&elem1);
+
+        let mut blob = word(32);
+        blob.extend_from_slice(&region);
+        let decoded = decode_results(&format!("0x{}", abi::hex(&blob))).unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert!(decoded[0].0);
+        assert_eq!(decoded[0].1, vec![0x2a]);
+        assert!(!decoded[1].0);
+        assert!(decoded[1].1.is_empty());
+    }
 }

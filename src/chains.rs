@@ -5,7 +5,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub struct Chain {
-    pub id: u64,
     pub rpc: Vec<&'static str>,
     pub indexer: Option<&'static str>,
     pub native: &'static str,
@@ -14,19 +13,16 @@ pub struct Chain {
 pub fn chain(name: &str) -> Result<Chain, String> {
     Ok(match name {
         "ethereum" => Chain {
-            id: 1,
             rpc: vec!["https://ethereum-rpc.publicnode.com", "https://eth.llamarpc.com"],
             indexer: Some("https://eth.blockscout.com/api/v2"),
             native: "ETH",
         },
         "gnosis" => Chain {
-            id: 100,
             rpc: vec!["https://gnosis-rpc.publicnode.com", "https://rpc.gnosischain.com"],
             indexer: Some("https://gnosisscan.io/api/v2"),
             native: "xDAI",
         },
         "base" => Chain {
-            id: 8453,
             rpc: vec!["https://base-rpc.publicnode.com", "https://mainnet.base.org"],
             indexer: None,
             native: "ETH",
